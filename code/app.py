@@ -168,10 +168,24 @@ def deal_text(role, pid):
 
 # --- Per-song bar ---
 def per_song_bar(role, pid, as_of):
-    """Profit from each song for the selected person or company."""
-    rows = [(title, numbers(role, pid, sid, as_of)[2]) for sid, title in songs.items()]
-    df = pd.DataFrame(rows, columns=["song", "profit"])
-    return px.bar(df, x="song", y="profit", title="Profit by song")
+    """Stacked bar per song: advance, music video, producer royalties, and profit or shortfall."""
+    video_total = json.loads((DATA / "costs.json").read_text())["music_video_spent"]
+    video_share = deal["artist"][ARTIST_ID]["recoupable"]["music_video"] * video_total
+    advance_share = advance / len(songs)
+    rows = []
+    for sid, title in songs.items():
+        gross, costs, profit = numbers(role, pid, sid, as_of)
+        if role == "artist":
+            video = video_share if "Bothered" in title else 0
+            net = profit - advance_share - video
+            rows.append({"song": title, "Advance": advance_share, "Music video": video,
+                         "Producer royalties": costs, "Profit": max(net, 0),
+                         "Shortfall": max(-net, 0)})
+        else:
+            rows.append({"song": title, "Costs taken out": costs, "Profit": profit})
+    df = pd.DataFrame(rows).melt(id_vars="song", var_name="part", value_name="amount")
+    return px.bar(df, x="song", y="amount", color="part", barmode="stack",
+                  title="Revenue split into costs and profit, by song")
 
 
 # --- Waterfall ---
