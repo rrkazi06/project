@@ -1,0 +1,40 @@
+{
+  "note": "Not real deal terms. Streaming only; physical, downloads, sync, SoundExchange, and foreign neighboring rights excluded.",
+  "streaming": {
+    "per_stream_rate": 0.006,
+    "dsp_retained_share": 0.30,
+    "label_share_of_pool": 0.55
+  },
+  "composition": {
+    "pool_share": 0.15,
+    "mechanical_share": 0.08,
+    "performance_share": 0.07
+  },
+  "artist": {
+    "1001": {
+      "deal_type": "traditional_royalty",
+      "royalty_rate": 0.20,
+      "advance": 15000,
+      "recoupable": {
+        "recording": 1.0,
+        "music_video": 0.5
+      }
+    }
+  },
+  "publisher": {
+    "3001": {
+      "deal_type": "traditional",
+      "performance_writer_direct_share": 0.50,
+      "mechanical_writer_credit_rate": 0.50
+    }
+  },
+  "writers": {
+    "1001": {"publisher": "3001"},
+    "1002": {"publisher": "3001"},
+    "1003": {"publisher": "3001"}
+  },
+  "producers": {
+    "2001": {"points": 0.03},
+    "2002": {"points": 0.03}
+  }
+}
