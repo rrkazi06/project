@@ -1,5 +1,4 @@
 {
-  "note": "Not real deal terms. Streaming only; physical, downloads, sync, SoundExchange, and foreign neighboring rights excluded.",
   "streaming": {
     "per_stream_rate": 0.006,
     "dsp_retained_share": 0.30,
