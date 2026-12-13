@@ -2,3 +2,8 @@
 # Add any extra packages your project needs here, one per line, then rebuild
 # the dev container (or run: pip install -r requirements.txt).
 pytest
+streamlit
+pandas
+requests
+numpy
+plotly
