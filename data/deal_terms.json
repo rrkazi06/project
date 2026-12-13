@@ -28,9 +28,9 @@
     }
   },
   "writers": {
-    "1001": {"publisher": "3001"},
-    "1002": {"publisher": "3001"},
-    "1003": {"publisher": "3001"}
+    "1001": {"publisher": "3001", "advance": 10000},
+    "1002": {"publisher": "3001", "advance": 10000},
+    "1003": {"publisher": "3001", "advance": 10000}
   },
   "producers": {
     "2001": {"points": 0.03},
