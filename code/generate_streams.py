@@ -12,7 +12,7 @@ import pandas as pd
 SEED = 356
 START = "2025-12-07"
 END = "2026-12-07"
-NOISE = 0.05  # plus or minus 5% of each song's daily rate
+NOISE = 10000  # max daily swing in streams, up or down
 RATES = Path("data/kworb_daily_rates.csv")
 OUT = Path("cache/streams.csv")
 
@@ -25,7 +25,7 @@ def main():
     frames = []
     for _, row in rates.iterrows():
         wobble = rng.uniform(-NOISE, NOISE, size=len(dates))
-        streams = np.round(row["daily_streams"] * (1 + wobble)).astype(int)
+        streams = np.clip(np.round(row["daily_streams"] + wobble), 0, None).astype(int)
         frames.append(pd.DataFrame({
             "date": dates.date,
             "song_id": row["song_id"],

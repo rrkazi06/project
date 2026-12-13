@@ -59,6 +59,17 @@ def scope_pay(payouts, song_id, as_of, person_id, streams):
     return p if song_id is None else p[p["song_id"] == song_id]
 
 
+def month_axis(fig, window=12):
+    """Label every month and add a slider to scroll through them, 12 at a time."""
+    months = sorted({t for trace in fig.data for t in trace.x})
+    if not months:
+        return fig
+    end = pd.Timestamp(months[min(window, len(months)) - 1]) + pd.Timedelta(days=15)
+    fig.update_xaxes(dtick="M1", tickformat="%b %Y", tickangle=-45,
+                     range=[months[0], end], rangeslider_visible=True)
+    return fig
+
+
 # setup
 album, deal, days, payouts, artist_acct, writer_acct = load()
 PUB_ID = next(iter(deal["publisher"]))
@@ -255,6 +266,7 @@ st.info(deal_text(role, pid))
 
 # Page layout: charts stacked vertically, full width and taller
 chart_bar, chart_line = role_charts(role, pid, song_id, as_of)
+chart_bar = month_axis(chart_bar)
 for fig in (chart_bar, chart_line):
     fig.update_layout(height=520)
     st.plotly_chart(fig, width="stretch")
