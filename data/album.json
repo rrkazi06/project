@@ -1,0 +1,153 @@
+{
+  "album": {
+    "title": "Spider",
+    "artist": "1001"
+  },
+  "label": {
+    "id": "5001",
+    "name": "Nuit Entertainment"
+  },
+  "publishers": [
+    {
+      "id": "3001",
+      "name": "Global Publishing"
+    }
+  ],
+  "people": [
+    {
+      "id": "1001",
+      "name": "Audrey Bram",
+      "publisher": "3001"
+    },
+    {
+      "id": "1002",
+      "name": "Songwriter A",
+      "publisher": "3001"
+    },
+    {
+      "id": "1003",
+      "name": "Songwriter B",
+      "publisher": "3001"
+    },
+    {
+      "id": "2001",
+      "name": "Producer X"
+    },
+    {
+      "id": "2002",
+      "name": "Producer Y"
+    }
+  ],
+  "songs": [
+    {
+      "id": "4422",
+      "track": 1,
+      "title": "Endurance",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1003", "split": 50}
+      ],
+      "producer": "2001"
+    },
+    {
+      "id": "4423",
+      "track": 2,
+      "title": "Constant",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2001"
+    },
+    {
+      "id": "4424",
+      "track": 3,
+      "title": "Boost",
+      "performer": "1001",
+      "writers": [
+        {"id": "1003", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2002"
+    },
+    {
+      "id": "4425",
+      "track": 4,
+      "title": "Stoic",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1003", "split": 50}
+      ],
+      "producer": "2002"
+    },
+    {
+      "id": "4426",
+      "track": 5,
+      "title": "Disillusion",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2002"
+    },
+    {
+      "id": "4427",
+      "track": 6,
+      "title": "I’m Bothered",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2002"
+    },
+    {
+      "id": "4428",
+      "track": 7,
+      "title": "Apex",
+      "performer": "1001",
+      "writers": [
+        {"id": "1003", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2001"
+    },
+    {
+      "id": "4429",
+      "track": 8,
+      "title": "No Big Deal",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1003", "split": 50}
+      ],
+      "producer": "2002"
+    },
+    {
+      "id": "4430",
+      "track": 9,
+      "title": "Shape up",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1003", "split": 50}
+      ],
+      "producer": "2001"
+    },
+    {
+      "id": "4431",
+      "track": 10,
+      "title": "Tact",
+      "performer": "1001",
+      "writers": [
+        {"id": "1002", "split": 50},
+        {"id": "1001", "split": 50}
+      ],
+      "producer": "2001"
+    }
+  ]
+}
