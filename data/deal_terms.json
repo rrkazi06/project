@@ -14,7 +14,7 @@
     "1001": {
       "deal_type": "traditional_royalty",
       "royalty_rate": 0.20,
-      "advance": 15000,
+      "advance": 150000,
       "recoupable": {
         "recording": 1.0,
         "music_video": 0.5
