@@ -1,0 +1,216 @@
+commit 4ecd667a5560ce77ef29e57f326c6dda532be99d
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    Replace deprecated use_container_width with width
+
+ code/app.py | 38 +++++++++++++++++++-------------------
+ 1 file changed, 19 insertions(+), 19 deletions(-)
+
+commit 98983b5b619e1acf94d138c90664438623a883e9
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    Add project README
+
+ README.md | 93 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ readme.md | 55 -------------------------------------
+ 2 files changed, 93 insertions(+), 55 deletions(-)
+
+commit 510605d9e924e79cdba2a3692027662634fe273a
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    edited album_overview
+
+ code/app.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 1bf98a64135f2453fd11c2bfbbce238fcc742efb
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    rename app2 to app
+
+ code/app.py  | 151 ++++++++++---
+ code/app2.py | 714 -----------------------------------------------------------
+ 2 files changed, 122 insertions(+), 743 deletions(-)
+
+commit c159bdf4fbb3d73c215bd72ad3ca8a8b269cacaa
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    changing format of key insights, percentages, etc
+
+ code/app2.py | 714 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 714 insertions(+)
+
+commit df468bcd30717ecf64d5e7cb4bb431b1a319401a
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-14
+
+    made each selection combination have different graphs, added key insights, changed the color scheme, much more
+
+ code/app.py | 886 ++++++++++++++++++++++++++++++++++++++++--------------------
+ 1 file changed, 599 insertions(+), 287 deletions(-)
+
+commit 7369163a2d683966c0e402d817e1d554d75a8578
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    adding per-song stacked bar
+
+ code/app.py | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+commit ef1c7c67b8211e451bc135174100546fe5be0c83
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    app chart updates
+
+ code/app.py | 203 +++++++++++++++++++++++++++++++++---------------------------
+ 1 file changed, 113 insertions(+), 90 deletions(-)
+
+commit 34fa7157f35d9347251b1896f8bea282b3d5ee83
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    change the streams per day calculation
+
+ .vscode/settings.json    |  3 ++-
+ code/app.py              | 12 ++++++++++++
+ code/generate_streams.py |  4 ++--
+ 3 files changed, 16 insertions(+), 3 deletions(-)
+
+commit 908e7416783245509aa9d259dbed7247a867974b
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    graph updates: make them bigger, fix labels
+
+ code/app.py | 260 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 260 insertions(+)
+
+commit 2aed350a5229ef545bc37f2bd3d110dcd0a31283
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    add pipeline tests
+
+ tests/test_pipeline.py | 66 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 66 insertions(+)
+
+commit c039af5abc2ae8c153c598783fbc35288ace5ebb
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    pipeline, adding writer advance, deal_term updates
+
+ code/pipeline.py     | 206 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ data/deal_terms.json |   8 +-
+ 2 files changed, 210 insertions(+), 4 deletions(-)
+
+commit 6fe3b4f11d4894da560b6786ec8619ebbfb07c77
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    Kworb scraper, streams generated, etc
+
+ .gitignore                 |  1 +
+ code/generate_streams.py   | 44 +++++++++++++++++++++++++++
+ code/scrape_kworb.py       | 76 ++++++++++++++++++++++++++++++++++++++++++++++
+ data/kworb_daily_rates.csv | 11 +++++++
+ requirements.txt           |  3 +-
+ 5 files changed, 134 insertions(+), 1 deletion(-)
+
+commit d25bcb2242fb616ad546c875a0374084c7fc5d04
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    artist costs
+
+ data/costs.json      | 3 +++
+ data/deal_terms.json | 1 -
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+commit edebe66db28872185d3bc2e0a3f8a689f925c350
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    fixed the advance
+
+ data/deal_terms.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 1780397fcecbd79436f536c37c351c2612ce6671
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    Writer, artist, and producer splits, etc.
+
+ data/deal_terms.json | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+commit 73e68b599cf9cee071a2eff1bd2b504a380b46c5
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    Add album metadata, including writers, producers, publishers, etc
+
+ data/album.json | 153 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 153 insertions(+)
+
+commit bbf4d10c250a123ed8fa0c73355a4c538c058a1b
+Author: Rae Kazi <raeedakazi@outlook.com>
+Date:   2026-12-13
+
+    Declaring project dependencies and packages
+
+ requirements.txt | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+commit e2c358e1514f9494b5a306e48aa26b20b16e1d62
+Author: Michael Fudge <mafudge@gmail.com>
+Date:   2026-12-09
+
+    Turn project into an empty base repo for students to fork
+    
+    Add the ist356 dev container, launch configs and test settings, an example
+    code/project.py with unit and smoke tests, and a readme that links to the
+    project details in the syllabus. Remove the outdated about-project.md and
+    reflection.md.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ .devcontainer/devcontainer.json    | 40 +++++++++++++++++
+ .devcontainer/docker-compose.yml   | 12 +++++
+ .vscode/launch.json                | 17 +++++++-
+ .vscode/settings.json              |  9 ++--
+ about-project.md                   | 12 -----
+ code/__init__.py => cache/.gitkeep |  0
+ code/project.py                    | 23 ++++++++++
+ conftest.py                        | 19 ++++++++
+ readme.md                          | 89 +++++++++++++++-----------------------
+ reflection.md                      | 25 -----------
+ requirements.txt                   |  4 ++
+ tests/__init__.py                  |  0
+ tests/test_smoke.py                | 20 +++++++++
+ tests/test_unit.py                 | 20 +++++++++
+ 14 files changed, 193 insertions(+), 97 deletions(-)
+
+commit 93c00f1a32a9aa57ac3865591523dce0530d3ddf
+Author: Michael Fudge <mafudge@gmail.com>
+Date:   2024-11-18
+
+    project commit
+
+ .gitignore            | 164 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ .vscode/launch.json   |  23 +++++++
+ .vscode/settings.json |   7 +++
+ about-project.md      |  12 ++++
+ code/__init__.py      |   0
+ readme.md             |  74 +++++++++++++++++++++++
+ reflection.md         |  25 ++++++++
+ tests/__init__.py     |   0
+ 8 files changed, 305 insertions(+)
