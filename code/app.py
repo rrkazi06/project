@@ -267,7 +267,7 @@ def heatmap(d, sids, col, title):
     fig = px.imshow(p, color_continuous_scale=SEQ, aspect="auto", title=title,
                     labels={"color": "$", "x": "Month", "y": ""})
     fig.update_layout(height=140 + 40 * len(p), margin=dict(l=10, r=10, t=50, b=10))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def monthly(d, sid, cols):
@@ -370,13 +370,13 @@ def album_overview(t, S):
         [gross, -t["artist_advance"], -writer_adv, -t["video_charged"], profit],
         ["absolute", "relative", "relative", "relative", "total"],
         "Album: revenue, costs, profit",
-    ), use_container_width=True)
+    ), width="stretch")
     S2 = S.sort_values("song_profit")
     fig = px.bar(S2, x="song_profit", y="title", orientation="h",
                  title="Profit by song (teal made money, red lost money)")
     fig.update_traces(marker_color=[TEAL if v >= 0 else RED for v in S2["song_profit"]])
     fig.update_layout(height=120 + 40 * len(S2), margin=dict(l=10, r=10, t=50, b=10))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     made = int((S["song_profit"] > 0).sum())
     best = S.loc[S["song_profit"].idxmax()]
     hero_card(f"{made} of {len(S)}", "Songs that made money", "Profitable" if made else "No profit", made > 0, [
@@ -406,7 +406,7 @@ def album_artist(d, S):
         fig.add_bar(y=S2["title"], x=S2[col], name=name, orientation="h", marker_color=color)
     fig.update_layout(barmode="stack", title="Artist: where each song's royalties went",
                       height=140 + 40 * len(S2), margin=dict(l=10, r=10, t=50, b=10))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     top = S.loc[S["artist_profit"].idxmax()]
     profitable = int((S["artist_profit"] > 0).sum())
     hero_card(money(top["artist_profit"]), f"Top song for the artist: {top['title']}",
@@ -426,7 +426,7 @@ def album_songwriter(wid, d, S):
         ("Profit after advance", money(mine["writer_profit"].sum())),
     ])
     st.plotly_chart(hbar(mine, "writer_profit", "title", f"{NAMES[wid]}: profit per song",
-                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+                         colors=lambda v: TEAL if v >= 0 else RED), width="stretch")
     heatmap(d, mine["sid"], "writer_income_each", f"{NAMES[wid]}: income by song and month")
     ranked = sorted(writer_totals(S), key=writer_totals(S).get, reverse=True)
     if wid == ranked[0]:
@@ -451,7 +451,7 @@ def album_producer(pid, d, S):
         ("Total producer points", money(mine["producer_points"].sum())),
     ])
     st.plotly_chart(hbar(mine, "producer_points", "title", f"{NAMES[pid]}: profit per song"),
-                    use_container_width=True)
+                    width="stretch")
     heatmap(d, mine["sid"], "producer_points", f"{NAMES[pid]}: points by song and month")
     verdict = ("the highest earner of the producers" if totals.index[0] == pid else
                "the lowest earner of the producers" if totals.index[-1] == pid else
@@ -479,9 +479,9 @@ def album_label(d, S):
     st.plotly_chart(waterfall(
         ["Label receipts", "Artist royalties", "Producer points", "Label keeps"],
         [pool, -royalties, -points, kept], ["absolute", "relative", "relative", "total"],
-        "Album: label receipts to what the label keeps"), use_container_width=True)
+        "Album: label receipts to what the label keeps"), width="stretch")
     st.plotly_chart(hbar(S, "label_profit", "title", "Label profit per song",
-                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+                         colors=lambda v: TEAL if v >= 0 else RED), width="stretch")
     top3 = S.nlargest(3, "label_profit")
     producers = ", ".join(sorted({NAMES[p] for p in top3["producer"]}))
     writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
@@ -505,9 +505,9 @@ def album_publisher(d, S):
     st.plotly_chart(waterfall(
         ["Performance + mechanical pools", "Writers' direct PRO", "Writers' credited mechanical", "Publisher keeps"],
         [pools, -pro, -mech, kept], ["absolute", "relative", "relative", "total"],
-        "Album: publishing pools to what the publisher keeps"), use_container_width=True)
+        "Album: publishing pools to what the publisher keeps"), width="stretch")
     st.plotly_chart(hbar(S, "publisher_profit", "title", "Publisher profit per song",
-                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+                         colors=lambda v: TEAL if v >= 0 else RED), width="stretch")
     top3 = S.nlargest(3, "publisher_profit")
     writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
     top3_cards([
@@ -533,7 +533,7 @@ def song_overview(r):
         hole=0.4, title=f"{r['title']}: where the revenue goes",
         color_discrete_sequence=[RUST, TAN, DARK],
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     hero_card(pct(r["song_return"]), "Profit over costs",
               "Made money" if profit >= 0 else "Lost money", profit >= 0, [
                   f"Profit: {money(profit)}",
@@ -553,7 +553,7 @@ def song_artist(r, d):
     ])
     fig = px.line(cum, x="date", y="cum_net", title=f"{r['title']}: artist royalties vs. advance slice")
     fig.add_hline(y=slice_, line_dash="dash", line_color=DARK, annotation_text="Advance slice")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     net = r["artist_net"] - slice_
     if net < 0:
@@ -568,7 +568,7 @@ def song_artist(r, d):
                          [r["artist_royalty"], -r["producer_points"], -slice_, net],
                          ["absolute", "relative", "relative", "total"],
                          "Artist: royalty to profit")
-    st.plotly_chart(fig2, use_container_width=True)
+    st.plotly_chart(fig2, width="stretch")
 
     hit = cum[cum["cum_net"] >= slice_]
     if hit.empty:
@@ -592,19 +592,19 @@ def song_songwriter(r, wid, d):
     fig.add_bar(x=m["month"], y=m["writer_mech_each"], name="Mechanical credit (dark = applied to advance, tan = repaid)",
                 marker_color=[DARK if a > 0 else TAN for a in m["mech_applied"]])
     fig.update_layout(barmode="group", title=f"{NAMES[wid]} on {r['title']}: monthly income", height=380)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     income = m["writer_pro_each"].sum() + m["writer_mech_each"].sum()
     profit = income - slice_
     if profit >= 0:
         st.plotly_chart(waterfall(["Writer income", "Advance slice", "Profit"],
                                   [income, -slice_, profit], ["absolute", "relative", "total"],
-                                  "Writer: income to profit"), use_container_width=True)
+                                  "Writer: income to profit"), width="stretch")
     else:
         fig2 = go.Figure(go.Bar(x=["Writer income", "Advance slice", "Shortfall"],
                                 y=[income, -slice_, profit], marker_color=[TEAL, TAN, RED]))
         fig2.update_layout(title="Writer: shortfall below zero", height=380)
-        st.plotly_chart(fig2, use_container_width=True)
+        st.plotly_chart(fig2, width="stretch")
 
     hit = m[m["mech_cum"] >= slice_]
     when = (f"Mechanical credit repaid the advance slice in {hit['month'].iloc[0]:%B %Y}."
@@ -621,7 +621,7 @@ def song_producer(r, d, S):
     m = monthly(d, r["sid"], ["producer_points"])
     fig = px.bar(m, x="month", y="producer_points", title=f"{r['title']}: producer points by month")
     fig.update_traces(marker_color=BROWN)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     avg = S["producer_points"].mean()
     tier_word = "above" if r["producer_points"] >= avg else "below"
     hero_card(money(r["producer_points"]), "Producer points on this song",
@@ -637,7 +637,7 @@ def song_label(r, S):
     fig.add_vline(x=r["label_spend"], line_dash="dash", line_color=DARK, annotation_text="Label spend")
     fig.update_layout(title=f"{r['title']}: label profit vs. spend", height=220,
                       margin=dict(l=10, r=10, t=50, b=10))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     ret = r["label_return"]
     is_top = ret >= S["label_return"].max()
     hero_card(pct(ret), "Return on the label's spend", high_tag(ret, is_top), ret > 100, [
@@ -655,7 +655,7 @@ def song_publisher(r):
                 orientation="h", marker_color=DARK)
     fig.update_layout(barmode="stack", title=f"{r['title']}: publisher spend vs. profit", height=260,
                       margin=dict(l=10, r=10, t=50, b=10))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     ret = r["publisher_return"]
     hero_card(pct(ret), "Return on the publisher's spend", high_tag(ret, False), ret > 100, [
         f"Writer advances spent: {money(r['writer_spend'])}",
