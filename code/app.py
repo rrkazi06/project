@@ -6,6 +6,7 @@ Run with:  streamlit run code/app.py
 """
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -281,8 +282,59 @@ def writer_monthly(d, sid, slice_amt):
     return m
 
 
-def insight(text):
-    st.info(text)
+def insight(text, kind="insight"):
+    """One card style for notes and key insights. st.html is used so $ is not read as math."""
+    accent = DARK if kind == "insight" else BROWN
+    label = "Key insight" if kind == "insight" else "Notes"
+    body = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+    st.html(
+        f'<div style="background:#f5f1e8;border-left:4px solid {accent};border-radius:8px;'
+        f'padding:20px 26px;margin:22px 0;color:{DARK};">'
+        f'<div style="font-size:14px;color:{BROWN};margin-bottom:6px;">{label}</div>'
+        f'<div style="font-size:19px;line-height:1.55;">{body}</div></div>'
+    )
+
+
+def pill(text, bg, fg="#ffffff"):
+    return (f'<span style="display:inline-block;background:{bg};color:{fg};border-radius:999px;'
+            f'padding:5px 13px;font-size:14px;margin:3px 6px 3px 0;">{text}</span>')
+
+
+def high_tag(ret, is_top):
+    if ret <= 100:
+        return "Not a high earner"
+    return "Highest earner" if is_top else "High earner"
+
+
+def hero_card(value, caption, tag, positive, details=()):
+    """Dark panel: big number, status pill, and supporting bullets."""
+    tag_bg, tag_fg = (TAN, DARK) if positive else (RED, "#ffffff")
+    bullets = "".join(f'<li style="margin:4px 0;">{d}</li>' for d in details)
+    st.html(
+        f'<div style="background:{DARK};color:#f5f1e8;border-radius:14px;padding:24px 28px;margin:22px 0;">'
+        f'<div style="font-size:15px;color:{TAN};letter-spacing:0.06em;">Key insight</div>'
+        f'<div style="font-size:60px;font-weight:700;line-height:1.1;margin:8px 0;">{value}</div>'
+        f'<div style="font-size:20px;margin-bottom:12px;">{caption}</div>'
+        f'{pill(tag, tag_bg, tag_fg)}'
+        f'<ul style="margin:14px 0 0 20px;padding:0;font-size:18px;">{bullets}</ul></div>'
+    )
+
+
+def top3_cards(rows):
+    """Ranked cards: #1 gets the tan accent, then brown, then teal."""
+    accents = [TAN, BROWN, TEAL]
+    cards = ""
+    for i, row in enumerate(rows):
+        chips = "".join(pill(p, TEAL) for p in row["people"])
+        cards += (
+            f'<div style="flex:1;min-width:260px;background:#f5f1e8;border-radius:14px;padding:20px 22px;'
+            f'border-top:5px solid {accents[i]};">'
+            f'<div style="font-size:15px;color:{BROWN};">#{i + 1}</div>'
+            f'<div style="font-size:22px;font-weight:600;color:{DARK};">{row["title"]}</div>'
+            f'<div style="font-size:34px;font-weight:700;color:{DARK};margin:6px 0 10px;">{row["value"]}</div>'
+            f'<div>{chips}</div></div>'
+        )
+    st.html(f'<div style="display:flex;gap:18px;flex-wrap:wrap;margin:22px 0;">{cards}</div>')
 
 
 def tier(ret, is_top):
@@ -307,10 +359,11 @@ def album_overview(t, S):
         ("Profit", money(profit)),
     ])
     insight(
-        f"**Notes:** {len(S)} songs on 1 album. 2 songwriters + 1 producer per song. "
+        f"{len(S)} songs on 1 album. 2 songwriters + 1 producer per song. "
         f"Songwriters are on a 50/50 co-pub deal with a {money(writer_adv / len(t['writer_advance']))} advance each. "
         f"Producers have no advance. Artist has a traditional record deal with a {money(t['artist_advance'])} advance. "
-        f"Music video costs $50,000, 50% recoupable, so {money(t['video_charged'])} is charged to the album."
+        f"Music video costs $50,000, 50% recoupable, so {money(t['video_charged'])} is charged to the album.",
+        kind="note",
     )
     st.plotly_chart(waterfall(
         ["Gross revenue", "Artist advance", "Writer advances", "Music video", "Profit"],
@@ -326,7 +379,10 @@ def album_overview(t, S):
     st.plotly_chart(fig, use_container_width=True)
     made = int((S["song_profit"] > 0).sum())
     best = S.loc[S["song_profit"].idxmax()]
-    insight(f"{made} of {len(S)} songs made money. Biggest earner: {best['title']} ({money(best['song_profit'])}).")
+    hero_card(f"{made} of {len(S)}", "Songs that made money", "Profitable" if made else "No profit", made > 0, [
+        f"Biggest earner: {best['title']} ({money(best['song_profit'])})",
+        f"Total album profit: {money(profit)}",
+    ])
 
 
 def album_artist(d, S):
@@ -353,8 +409,11 @@ def album_artist(d, S):
     st.plotly_chart(fig, use_container_width=True)
     top = S.loc[S["artist_profit"].idxmax()]
     profitable = int((S["artist_profit"] > 0).sum())
-    insight(f"Top song for the artist: {top['title']} ({money(top['artist_profit'])} profit). "
-            f"{profitable} of {len(S)} songs were profitable for the artist.")
+    hero_card(money(top["artist_profit"]), f"Top song for the artist: {top['title']}",
+              f"{profitable} of {len(S)} profitable", profitable > 0, [
+                  f"Total artist profit: {money(S['artist_profit'].sum())}",
+                  f"Songs that were profitable for the artist: {profitable}",
+              ])
     heatmap(d, S["sid"], "artist_net", "Artist royalties by song and month")
 
 
@@ -377,7 +436,11 @@ def album_songwriter(wid, d, S):
     else:
         verdict = "in the middle among the songwriters"
     profitable = int((mine["writer_profit"] > 0).sum())
-    insight(f"{NAMES[wid]} is {verdict}. {profitable} of {len(mine)} songs were profitable for this writer.")
+    hero_card(money(writer_totals(S)[wid]), f"{NAMES[wid]}'s profit across their songs",
+              verdict.capitalize(), wid != ranked[-1], [
+                  f"{profitable} of {len(mine)} songs were profitable for this writer",
+                  f"Verdict: {verdict}",
+              ])
 
 
 def album_producer(pid, d, S):
@@ -394,9 +457,13 @@ def album_producer(pid, d, S):
                "the lowest earner of the producers" if totals.index[-1] == pid else
                "in the middle among the producers")
     top = mine.loc[mine["producer_points"].idxmax()]
-    insight(f"{NAMES[pid]} is {verdict}. Most profitable song: {top['title']}. "
-            f"{int((mine['producer_points'] > 0).sum())} of {len(mine)} songs were profitable. "
-            f"Total across these songs: {money(mine['producer_points'].sum())}.")
+    hero_card(money(mine["producer_points"].sum()), f"{NAMES[pid]}'s total producer points",
+              "Highest earner" if totals.index[0] == pid else
+              "Lowest earner" if totals.index[-1] == pid else "Middle of the pack",
+              totals.index[-1] != pid, [
+                  f"Most profitable song: {top['title']}",
+                  f"{int((mine['producer_points'] > 0).sum())} of {len(mine)} songs were profitable",
+              ])
 
 
 def album_label(d, S):
@@ -418,8 +485,11 @@ def album_label(d, S):
     top3 = S.nlargest(3, "label_profit")
     producers = ", ".join(sorted({NAMES[p] for p in top3["producer"]}))
     writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
-    insight(f"Top 3 songs for the label: {', '.join(top3['title'])}. "
-            f"Producers on them: {producers}. Songwriters on them: {writers}.")
+    top3_cards([
+        {"title": r.title, "value": money(r.label_profit),
+         "people": [NAMES[r.producer]] + [NAMES[w] for w in r.writers]}
+        for r in top3.itertuples()
+    ])
 
 
 def album_publisher(d, S):
@@ -440,7 +510,11 @@ def album_publisher(d, S):
                          colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
     top3 = S.nlargest(3, "publisher_profit")
     writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
-    insight(f"Top 3 songs for the publisher: {', '.join(top3['title'])}. Writers on them: {writers}.")
+    top3_cards([
+        {"title": r.title, "value": money(r.publisher_profit),
+         "people": [NAMES[w] for w in r.writers]}
+        for r in top3.itertuples()
+    ])
 
 
 # --- Single song views ---
@@ -460,10 +534,12 @@ def song_overview(r):
         color_discrete_sequence=[RUST, TAN, DARK],
     )
     st.plotly_chart(fig, use_container_width=True)
-    if profit >= 0:
-        insight(f"{r['title']} turned a profit of {money(profit)}, which is {pct(r['song_return'])} over its costs.")
-    else:
-        insight(f"{r['title']} did not make a profit: it is {money(profit)} short of its costs.")
+    hero_card(pct(r["song_return"]), "Profit over costs",
+              "Made money" if profit >= 0 else "Lost money", profit >= 0, [
+                  f"Profit: {money(profit)}",
+                  f"Costs: {money(costs)}",
+                  f"Gross revenue: {money(r['gross'])}",
+              ])
 
 
 def song_artist(r, d):
@@ -500,7 +576,12 @@ def song_artist(r, d):
     else:
         when = f"The song covered its advance slice on {hit['date'].iloc[0]:%b %d, %Y}."
     ret = net / slice_ * 100
-    insight(f"{when} Return on the slice: {pct(ret)}, {tier(ret, False)}.")
+    hero_card(pct(ret), "Return on the advance slice",
+              "Paid back" if not hit.empty else "Still short", not hit.empty, [
+                  when,
+                  f"Artist net after points: {money(r['artist_net'])}",
+                  f"Advance slice: {money(slice_)}",
+              ])
 
 
 def song_songwriter(r, wid, d):
@@ -528,7 +609,12 @@ def song_songwriter(r, wid, d):
     hit = m[m["mech_cum"] >= slice_]
     when = (f"Mechanical credit repaid the advance slice in {hit['month'].iloc[0]:%B %Y}."
             if not hit.empty else "Mechanical credit has not yet repaid the advance slice.")
-    insight(f"{when} Profit after the slice: {money(profit)}.")
+    hero_card(money(profit), "Profit after the advance slice",
+              "Paid back" if not hit.empty else "Still short", not hit.empty, [
+                  when,
+                  f"Writer income on this song: {money(income)}",
+                  f"Advance slice: {money(slice_)}",
+              ])
 
 
 def song_producer(r, d, S):
@@ -538,10 +624,12 @@ def song_producer(r, d, S):
     st.plotly_chart(fig, use_container_width=True)
     avg = S["producer_points"].mean()
     tier_word = "above" if r["producer_points"] >= avg else "below"
-    insight(f"Producer points earned on {r['title']}: {money(r['producer_points'])}. "
-            f"That is {tier_word} the album average of {money(avg)} per song, so this song is "
-            f"{'a high' if r['producer_points'] >= avg else 'not a high'} earner for the producer. "
-            "The artist has signed a Letter of Direction, so the producer is paid regardless.")
+    hero_card(money(r["producer_points"]), "Producer points on this song",
+              "High earner" if r["producer_points"] >= avg else "Not a high earner",
+              r["producer_points"] >= avg, [
+                  f"Album average per song: {money(avg)}",
+                  "Letter of Direction: the producer is paid regardless",
+              ])
 
 
 def song_label(r, S):
@@ -552,8 +640,11 @@ def song_label(r, S):
     st.plotly_chart(fig, use_container_width=True)
     ret = r["label_return"]
     is_top = ret >= S["label_return"].max()
-    insight(f"The label spent {money(r['label_spend'])} on this song and kept {money(r['label_kept'])}, "
-            f"a profit of {money(r['label_profit'])}. Return on spend: {pct(ret)}, {tier(ret, is_top)}.")
+    hero_card(pct(ret), "Return on the label's spend", high_tag(ret, is_top), ret > 100, [
+        f"Label spent {money(r['label_spend'])} on this song",
+        f"Label kept {money(r['label_kept'])}",
+        f"Profit: {money(r['label_profit'])}",
+    ])
 
 
 def song_publisher(r):
@@ -566,9 +657,11 @@ def song_publisher(r):
                       margin=dict(l=10, r=10, t=50, b=10))
     st.plotly_chart(fig, use_container_width=True)
     ret = r["publisher_return"]
-    insight(f"The publisher spent {money(r['writer_spend'])} on writer advances for this song and kept "
-            f"{money(r['publisher_kept'])}, a profit of {money(r['publisher_profit'])}. "
-            f"Return on spend: {pct(ret)}, {tier(ret, False)}.")
+    hero_card(pct(ret), "Return on the publisher's spend", high_tag(ret, False), ret > 100, [
+        f"Writer advances spent: {money(r['writer_spend'])}",
+        f"Publisher kept: {money(r['publisher_kept'])}",
+        f"Profit: {money(r['publisher_profit'])}",
+    ])
 
 
 # --- Page ---
