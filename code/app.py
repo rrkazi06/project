@@ -360,7 +360,7 @@ def album_overview(t, S):
     ])
     insight(
         f"{len(S)} songs on 1 album. 2 songwriters + 1 producer per song. "
-        f"Songwriters are on a 50/50 co-pub deal with a {money(writer_adv / len(t['writer_advance']))} advance each. "
+        f"Songwriters are on a 50/50 traditional deal with a {money(writer_adv / len(t['writer_advance']))} advance each. "
         f"Producers have no advance. Artist has a traditional record deal with a {money(t['artist_advance'])} advance. "
         f"Music video costs $50,000, 50% recoupable, so {money(t['video_charged'])} is charged to the album.",
         kind="note",
