@@ -1,309 +1,621 @@
-"""Streamlit app: what each person or company earns from the fictional album.
+"""Spider royalty dashboard. Every number is computed here from data/ and cache/.
 
-Run from the project root: streamlit run code/app.py
+Expected files (paths relative to the project root):
+    data/album.json, data/deal_terms.json, data/costs.json, cache/streams.csv
+Run with:  streamlit run code/app.py
 """
 
-# --- Imports ---
 import json
+from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-# --- Constants ---
-DATA = Path("data")
-CACHE = Path("cache")
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+CACHE = ROOT / "cache"
+
 ARTIST_ID = "1001"
 LABEL_ID = "5001"
+PUBLISHER_ID = "3001"
+VIDEO_SONG_KEY = "Bothered"  # the song the music video is charged to
+
+TEAL, TAN, BROWN, DARK, RUST, RED = "#385759", "#dcbc88", "#80513e", "#223b40", "#5d3125", "#a32d2d"
+SEQ = ["#f4ead8", "#dcbc88", "#80513e", "#385759", "#223b40"]
+WRITER_COLORS = {"1001": RUST, "1002": TAN, "1003": BROWN}
+
+NAMES = {
+    "1001": "Audrey Bram",
+    "1002": "Songwriter A",
+    "1003": "Songwriter B",
+    "2001": "Producer X",
+    "2002": "Producer Y",
+}
+
+# Person dropdown: label -> (role, id). Audrey Bram appears as artist and as songwriter.
+PEOPLE = {
+    "Overview": ("overview", None),
+    "Audrey Bram (artist)": ("artist", ARTIST_ID),
+    "Audrey Bram (songwriter)": ("songwriter", "1001"),
+    "Songwriter A": ("songwriter", "1002"),
+    "Songwriter B": ("songwriter", "1003"),
+    "Producer X": ("producer", "2001"),
+    "Producer Y": ("producer", "2002"),
+    "Nuit Entertainment (label)": ("label", LABEL_ID),
+    "Global Publishing (publisher)": ("publisher", PUBLISHER_ID),
+}
 
 
-# --- Loading ---
+# --- Formatting helpers ---
+def money(v):
+    return ("-" if v < 0 else "") + f"${abs(v):,.0f}"
+
+
+def pct(v):
+    return f"{v:+,.0f}%"
+
+
+def headline(items):
+    cols = st.columns(len(items))
+    for col, (label, value) in zip(cols, items):
+        col.metric(label, value)
+
+
+# --- Loading and terms (all values come from the data files) ---
+def person_id(x):
+    """Accepts {"id": ...}, a list of those, or a bare id."""
+    if isinstance(x, list):
+        x = x[0]
+    if isinstance(x, dict):
+        x = x["id"]
+    return str(x)
+
+
 @st.cache_data
-def load():
-    """Read the album, deal terms, and pipeline output tables."""
-    album = json.loads((DATA / "album.json").read_text())
-    deal = json.loads((DATA / "deal_terms.json").read_text())
-    days = pd.read_csv(CACHE / "gross_by_song_day.csv", parse_dates=["date"], dtype={"song_id": str})
-    payouts = pd.read_csv(CACHE / "payouts.csv", parse_dates=["date"],
-                          dtype={"song_id": str, "person_id": str}).fillna({"song_id": ""})
-    artist_acct = pd.read_csv(CACHE / "artist_account.csv", parse_dates=["date"])
-    writer_acct = pd.read_csv(CACHE / "writer_account.csv", parse_dates=["date"],
-                              dtype={"writer_id": str})
-    return album, deal, days, payouts, artist_acct, writer_acct
+def load_inputs():
+    album = json.loads((DATA / "album.json").read_text(encoding="utf-8"))
+    deal = json.loads((DATA / "deal_terms.json").read_text(encoding="utf-8"))
+    costs = json.loads((DATA / "costs.json").read_text(encoding="utf-8"))
+    streams = pd.read_csv(CACHE / "streams.csv", parse_dates=["date"])
+    streams["song_id"] = streams["song_id"].astype(str)
+    return album, deal, costs, streams
 
 
-# --- Helpers ---
-def monthly(df, by=None):
-    """Sum amounts by month, optionally split by a column."""
-    df = df.assign(month=df["date"].dt.to_period("M").dt.to_timestamp())
-    keys = ["month"] + ([by] if by else [])
-    return df.groupby(keys, as_index=False)["amount"].sum()
+def build_terms(deal, costs):
+    s, c = deal["streaming"], deal["composition"]
+    artist = deal["artist"][ARTIST_ID]
+    publisher = deal["publisher"][PUBLISHER_ID]
+    return {
+        "rate": s["per_stream_rate"],
+        "label_share": s["label_share_of_pool"],
+        "perf_share": c["performance_share"],
+        "mech_share": c["mechanical_share"],
+        "perf_direct": publisher["performance_writer_direct_share"],
+        "mech_credit": publisher["mechanical_writer_credit_rate"],
+        "artist_royalty": artist["royalty_rate"],
+        "artist_advance": artist["advance"],
+        "video_charged": costs["music_video_spent"] * artist["recoupable"]["music_video"],
+        "writer_advance": {k: v["advance"] for k, v in deal["writers"].items()},
+        "points": {k: v["points"] for k, v in deal["producers"].items()},
+    }
 
 
-def cumulative(df, col):
-    """Running total of one column by date."""
-    s = df.groupby("date", as_index=False)[col].sum()
-    s[col] = s[col].cumsum()
-    return s
+def song_list(album):
+    return [
+        {
+            "sid": str(s["id"]),
+            "title": s["title"],
+            "writers": [str(w["id"]) for w in s["writers"]],
+            "producer": person_id(s["producer"]),
+        }
+        for s in album["songs"]
+    ]
 
 
-def scope_days(days, song_id, as_of):
-    """Daily rows up to the chosen date, for one song or the whole album."""
-    d = days[days["date"] <= as_of]
-    return d if song_id is None else d[d["song_id"] == song_id]
+def writer_slices(songs, t):
+    """Each writer's advance split evenly across the songs they wrote on."""
+    counts = Counter(w for s in songs for w in s["writers"])
+    return {
+        s["sid"]: {w: t["writer_advance"][w] / counts[w] for w in s["writers"]}
+        for s in songs
+    }
 
 
-def scope_pay(payouts, song_id, as_of, person_id, streams):
-    """Payout lines for one person and the chosen income streams, up to the date."""
-    p = payouts[(payouts["date"] <= as_of) & (payouts["person_id"] == person_id)
-                & payouts["income_stream"].isin(streams)]
-    return p if song_id is None else p[p["song_id"] == song_id]
+def video_sid(songs):
+    return next((s["sid"] for s in songs if VIDEO_SONG_KEY in s["title"]), None)
 
 
-# --- Setup ---
-album, deal, days, payouts, artist_acct, writer_acct = load()
-PUB_ID = next(iter(deal["publisher"]))
-advance = deal["artist"][ARTIST_ID]["advance"]
+# --- Calculations ---
+def daily_frame(streams, songs, t, as_of):
+    s = streams[streams["date"] <= pd.Timestamp(as_of)]
+    d = s.groupby(["song_id", "date"], as_index=False)["streams"].sum()
+    d = d.rename(columns={"song_id": "sid"})
+
+    n_writers = {x["sid"]: len(x["writers"]) for x in songs}
+    points = {x["sid"]: t["points"][x["producer"]] for x in songs}
+    titles = {x["sid"]: x["title"] for x in songs}
+
+    d["title"] = d["sid"].map(titles)
+    d["gross"] = d["streams"] * t["rate"]
+    d["label_pool"] = d["gross"] * t["label_share"]
+    d["artist_royalty"] = d["label_pool"] * t["artist_royalty"]
+    d["producer_points"] = d["label_pool"] * d["sid"].map(points)
+    d["artist_net"] = d["artist_royalty"] - d["producer_points"]
+    d["label_kept"] = d["label_pool"] - d["artist_royalty"] - d["producer_points"]
+
+    d["perf_pool"] = d["gross"] * t["perf_share"]
+    d["mech_pool"] = d["gross"] * t["mech_share"]
+    d["writer_pro_total"] = d["perf_pool"] * t["perf_direct"]
+    d["writer_mech_total"] = d["mech_pool"] * t["mech_credit"]
+    d["publisher_kept"] = (d["perf_pool"] - d["writer_pro_total"]) + (d["mech_pool"] - d["writer_mech_total"])
+
+    n = d["sid"].map(n_writers)
+    d["writer_pro_each"] = d["writer_pro_total"] / n
+    d["writer_mech_each"] = d["writer_mech_total"] / n
+    d["writer_income_each"] = d["writer_pro_each"] + d["writer_mech_each"]
+
+    d["month"] = d["date"].dt.to_period("M").dt.to_timestamp()
+    return d.sort_values(["sid", "date"]).reset_index(drop=True)
 
 
-# --- Lookups ---
-names = {p["id"]: p["name"] for p in album["people"]}
-names[PUB_ID] = next(p["name"] for p in album["publishers"] if p["id"] == PUB_ID)
-names[album["label"]["id"]] = album["label"]["name"]
-songs = {str(s["id"]): s["title"] for s in album["songs"]}
+def song_summary(songs, t, d):
+    vid = video_sid(songs)
+    slices = writer_slices(songs, t)
+    artist_slice = t["artist_advance"] / len(songs)
+    agg = d.groupby("sid")[[
+        "streams", "gross", "artist_royalty", "artist_net", "producer_points",
+        "label_kept", "publisher_kept", "writer_income_each",
+    ]].sum()
 
-
-# --- Unlock date ---
-unlock_dates = artist_acct.loc[artist_acct["cumulative_net"] >= advance, "date"]
-unlock = unlock_dates.min() if not unlock_dates.empty else pd.NaT
-
-
-# --- Dropdown entities ---
-entities = {f"{names[ARTIST_ID]} — artist": ("artist", ARTIST_ID)}
-for wid in sorted({w["id"] for s in album["songs"] for w in s["writers"]}):
-    entities[f"{names[wid]} — writer"] = ("writer", wid)
-for pid in sorted({str(s["producer"]) for s in album["songs"]}):
-    entities[f"{names[pid]} — producer"] = ("producer", pid)
-entities[f"{names[PUB_ID]} — publisher"] = ("publisher", PUB_ID)
-entities[f"{names[LABEL_ID]} — label"] = ("label", LABEL_ID)
-
-
-# --- Metrics (numbers) ---
-def numbers(role, pid, song_id, as_of):
-    """Return (gross, costs, profit) for the selected entity."""
-    d = scope_days(days, song_id, as_of)
-
-    if role == "artist":
-        gross = d["artist_royalty"].sum()
-        if song_id is None:
-            a = artist_acct[artist_acct["date"] <= as_of]
-            if a.empty:
-                return 0, 0, 0
-            row = a.iloc[-1]
-            recouped = min(row["recoupable_debt"], row["cumulative_net"])
-            return gross, d["producer_points"].sum() + recouped, row["check_to_date"]
-        return gross, d["producer_points"].sum(), d["artist_net"].sum()
-
-    if role == "writer":
-        perf = scope_pay(payouts, song_id, as_of, pid, ["performance_direct"])["amount"].sum()
-        if song_id is None:
-            w = writer_acct[(writer_acct["writer_id"] == pid) & (writer_acct["date"] <= as_of)]
-            if w.empty:
-                return 0, 0, 0
-            row = w.iloc[-1]
-            applied = min(row["advance"], row["credit_to_date"])
-            return perf + row["credit_to_date"], applied, perf + row["paid_to_date"]
-        song = next(s for s in album["songs"] if str(s["id"]) == song_id)
-        share = next((w["split"] / 100 for w in song["writers"] if w["id"] == pid), 0)
-        rate = deal["publisher"][deal["writers"][pid]["publisher"]]["mechanical_writer_credit_rate"]
-        gross = perf + d["mechanical_pool"].sum() * rate * share
-        return gross, 0, gross
-
-    if role == "producer":
-        songs_of = [str(s["id"]) for s in album["songs"] if str(s["producer"]) == pid]
-        earned = d[d["song_id"].isin(songs_of)]["producer_points"].sum()
-        paid = scope_pay(payouts, song_id, as_of, pid, ["producer_points"])["amount"].sum()
-        return earned, earned - paid, paid
-
-    if role == "publisher":
-        kept = scope_pay(payouts, song_id, as_of, pid,
-                         ["publisher_performance", "publisher_mechanical"])["amount"].sum()
-        return kept, 0, kept
-
-    gross = d["label_pool"].sum()
-    costs = d["artist_royalty"].sum() + d["producer_points"].sum()
-    return gross, costs, gross - costs
-
-
-# --- Deal card ---
-def deal_text(role, pid):
-    """Return a one-paragraph description of the deal for this entity."""
-    if role == "artist":
-        a = deal["artist"][pid]
-        rec = ", ".join(f"{k} {v:.0%}" for k, v in a["recoupable"].items())
-        return (f"Traditional royalty deal: {a['royalty_rate']:.0%} of label receipts, minus producer "
-                f"points. ${a['advance']:,} advance, recouped from royalties. Recoupable: {rec}.")
-    if role == "writer":
-        w = deal["writers"][pid]
-        p = deal["publisher"][w["publisher"]]
-        return (f"Traditional publishing deal: {p['performance_writer_direct_share']:.0%} of performance "
-                f"money is paid directly. {p['mechanical_writer_credit_rate']:.0%} of mechanical money is "
-                f"credited to the writer's account, which repays their ${w['advance']:,} advance first.")
-    if role == "producer":
-        pts = deal["producers"][pid]["points"]
-        when = "not yet unlocked" if pd.isna(unlock) else f"unlocks {unlock:%B %d, %Y}"
-        return (f"Producer points: {pts:.0%} of label receipts on the songs they produced, held back "
-                f"until the artist's royalties cover the advance ({when}).")
-    if role == "publisher":
-        p = deal["publisher"][pid]
-        return ("Publisher: keeps the share of performance and mechanical money not credited to writers "
-                f"({1 - p['performance_writer_direct_share']:.0%} of performance, "
-                f"{1 - p['mechanical_writer_credit_rate']:.0%} of mechanical).")
-    share = deal["streaming"]["label_share_of_pool"]
-    return (f"Label: receives {share:.0%} of streaming receipts, and pays artist royalties and "
-            "producer points out of that.")
-
-
-# --- Per-song bar ---
-def per_song_bar(role, pid, as_of):
-    """Stacked bar per song: advance, music video, producer royalties, and profit or shortfall."""
-    video_total = json.loads((DATA / "costs.json").read_text())["music_video_spent"]
-    video_share = deal["artist"][ARTIST_ID]["recoupable"]["music_video"] * video_total
-    advance_share = advance / len(songs)
     rows = []
-    for sid, title in songs.items():
-        gross, costs, profit = numbers(role, pid, sid, as_of)
-        if role == "artist":
-            video = video_share if "Bothered" in title else 0
-            net = profit - advance_share - video
-            rows.append({"song": title, "Advance": advance_share, "Music video": video,
-                         "Producer royalties": costs, "Profit": max(net, 0),
-                         "Shortfall": max(-net, 0)})
-        else:
-            rows.append({"song": title, "Costs taken out": costs, "Profit": profit})
-    df = pd.DataFrame(rows).melt(id_vars="song", var_name="part", value_name="amount")
-    return px.bar(df, x="song", y="amount", color="part", barmode="stack",
-                  title="Revenue split into costs and profit, by song")
+    for s in songs:
+        sid = s["sid"]
+        if sid not in agg.index:
+            continue
+        a = agg.loc[sid]
+        video = t["video_charged"] if sid == vid else 0.0
+        writer_spend = sum(slices[sid].values())
+        label_spend = artist_slice + video
+        costs_total = label_spend + writer_spend
+        label_profit = a["label_kept"] - label_spend
+        publisher_profit = a["publisher_kept"] - writer_spend
+        song_profit = a["gross"] - costs_total
+        artist_profit = a["artist_net"] - label_spend
+        rows.append({
+            "sid": sid,
+            "title": s["title"],
+            "producer": s["producer"],
+            "writers": s["writers"],
+            "writer_slices": slices[sid],
+            "streams": a["streams"],
+            "gross": a["gross"],
+            "artist_royalty": a["artist_royalty"],
+            "artist_net": a["artist_net"],
+            "producer_points": a["producer_points"],
+            "artist_slice": artist_slice,
+            "video": video,
+            "artist_profit": artist_profit,
+            "writer_spend": writer_spend,
+            "writer_income_each": a["writer_income_each"],
+            "label_kept": a["label_kept"],
+            "label_spend": label_spend,
+            "label_profit": label_profit,
+            "label_return": label_profit / label_spend * 100,
+            "publisher_kept": a["publisher_kept"],
+            "publisher_profit": publisher_profit,
+            "publisher_return": publisher_profit / writer_spend * 100,
+            "song_costs": costs_total,
+            "song_profit": song_profit,
+            "song_return": song_profit / costs_total * 100,
+        })
+    return pd.DataFrame(rows)
 
 
-# --- Waterfall ---
-def waterfall_steps(role, pid, song_id, as_of):
-    """Gross revenue, each cost taken out, and profit, plus the break-even date if there is one."""
-    d = scope_days(days, song_id, as_of)
-    gross, costs, profit = numbers(role, pid, song_id, as_of)
-    steps = [("Gross revenue", gross, "absolute")]
-    breakeven = None
-    album = song_id is None
-
-    if role == "artist":
-        points = d["producer_points"].sum()
-        steps.append(("Producer points", -points, "relative"))
-        if album:
-            steps.append(("Advance and recoupable costs", -(costs - points), "relative"))
-            a = artist_acct[(artist_acct["date"] <= as_of)
-                            & (artist_acct["cumulative_net"] >= artist_acct["recoupable_debt"])]
-            breakeven = a["date"].min() if not a.empty else None
-    elif role == "writer":
-        if album:
-            steps.append(("Applied to advance", -costs, "relative"))
-            w = writer_acct[(writer_acct["writer_id"] == pid) & (writer_acct["date"] <= as_of)
-                            & (writer_acct["credit_to_date"] >= writer_acct["advance"])]
-            breakeven = w["date"].min() if not w.empty else None
-    elif role == "producer":
-        steps.append(("Held back", -costs, "relative"))
-        if not pd.isna(unlock) and unlock <= as_of:
-            breakeven = unlock
-    elif role == "label":
-        artist_royalty = d["artist_royalty"].sum()
-        steps.append(("Artist royalties", -artist_royalty, "relative"))
-        steps.append(("Producer points", -(costs - artist_royalty), "relative"))
-
-    steps.append(("Profit", profit, "total"))
-    return steps, breakeven
+def writer_totals(S):
+    totals = {}
+    for r in S.itertuples():
+        for w in r.writers:
+            totals[w] = totals.get(w, 0) + r.writer_income_each - r.writer_slices[w]
+    return totals
 
 
-def waterfall(role, pid, song_id, as_of):
-    """Waterfall from gross revenue to profit, with the break-even date in the title."""
-    steps, breakeven = waterfall_steps(role, pid, song_id, as_of)
-    labels = [s[0] for s in steps]
-    values = [s[1] for s in steps]
-    measures = [s[2] for s in steps]
-    text = [f"{'-' if v < 0 else ''}${abs(v):,.0f}" for v in values]
-    fig = go.Figure(go.Waterfall(x=labels, y=values, measure=measures, text=text, textposition="outside"))
-    title = "Gross to profit"
-    if breakeven is not None:
-        title += f" · broke even {pd.Timestamp(breakeven):%b %d, %Y}"
-    elif song_id is None and role in ("artist", "writer", "producer"):
-        title += " · not yet broken even"
-    fig.update_layout(title=title, showlegend=False)
+@st.cache_data
+def model(as_of):
+    album, deal, costs, streams = load_inputs()
+    t = build_terms(deal, costs)
+    songs = song_list(album)
+    d = daily_frame(streams, songs, t, as_of)
+    S = song_summary(songs, t, d)
+    return t, songs, d, S
+
+
+# --- Chart helpers ---
+def waterfall(labels, values, measures, title):
+    fig = go.Figure(go.Waterfall(
+        x=labels, y=values, measure=measures,
+        text=[money(v) for v in values], textposition="outside",
+        increasing={"marker": {"color": TEAL}},
+        decreasing={"marker": {"color": BROWN}},
+        totals={"marker": {"color": DARK}},
+        connector={"line": {"color": "#c2c2c2"}},
+    ))
+    fig.update_layout(title=title, height=380, showlegend=False, margin=dict(l=10, r=10, t=50, b=10))
     return fig
 
 
-# --- Scatter ---
-def song_scatter(song_id, as_of):
-    """Daily streams against each involved person's daily money for one song."""
-    song = next(s for s in album["songs"] if str(s["id"]) == song_id)
-    d = days[(days["song_id"] == song_id) & (days["date"] <= as_of)]
-    s = pd.read_csv(CACHE / "streams.csv", parse_dates=["date"], dtype={"song_id": str})
-    s = s[(s["song_id"] == song_id) & (s["date"] <= as_of)]
-    d = d.drop(columns=["streams"], errors="ignore").merge(s[["date", "streams"]], on="date")
-
-    rates = deal["publisher"][PUB_ID]
-    direct = rates["performance_writer_direct_share"]
-    credit = rates["mechanical_writer_credit_rate"]
-    people = [(f"{names[ARTIST_ID]} (artist)", d["artist_net"])]
-    for w in song["writers"]:
-        share = w["split"] / 100
-        pay = d["performance_pool"] * direct * share + d["mechanical_pool"] * credit * share
-        people.append((f"{names[w['id']]} (writer)", pay))
-    people.append((f"{names[str(song['producer'])]} (producer)", d["producer_points"]))
-    people.append((f"{names[PUB_ID]} (publisher)",
-                   d["performance_pool"] * (1 - direct) + d["mechanical_pool"] * (1 - credit)))
-    people.append((f"{names[LABEL_ID]} (label)",
-                   d["label_pool"] - d["artist_royalty"] - d["producer_points"]))
-
-    frames = [pd.DataFrame({"streams": d["streams"], "amount": amt, "who": who}) for who, amt in people]
-    return px.scatter(pd.concat(frames), x="streams", y="amount", color="who",
-                      title="Daily streams vs. daily money")
+def hbar(df, x, y, title, colors=None, height=None):
+    df = df.sort_values(x)
+    fig = px.bar(df, x=x, y=y, orientation="h", title=title)
+    if colors is not None:
+        fig.update_traces(marker_color=[colors(v) for v in df[x]])
+    fig.update_layout(height=height or (120 + 40 * len(df)), margin=dict(l=10, r=10, t=50, b=10))
+    return fig
 
 
-# --- Page layout ---
-st.title("Spider: who gets paid, and how much")
-st.write("Pick a song and a person or company to see the money, the deal, and the charts.")
+def heatmap(d, sids, col, title):
+    x = d[d["sid"].isin(list(sids))]
+    if x.empty:
+        st.info("No data yet for this selection.")
+        return
+    p = x.pivot_table(index="title", columns="month", values=col, aggfunc="sum", fill_value=0)
+    p.columns = [c.strftime("%b %Y") for c in p.columns]
+    fig = px.imshow(p, color_continuous_scale=SEQ, aspect="auto", title=title,
+                    labels={"color": "$", "x": "Month", "y": ""})
+    fig.update_layout(height=140 + 40 * len(p), margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, use_container_width=True)
 
-first, last = payouts["date"].min().date(), payouts["date"].max().date()
-as_of = pd.Timestamp(st.sidebar.date_input("As of", value=last, min_value=first, max_value=last))
 
-col1, col2 = st.columns(2)
-scope = col1.selectbox("Song", ["Whole album"] + list(songs.values()))
-song_id = next((k for k, v in songs.items() if v == scope), None)
-label = col2.selectbox("Person or company", list(entities))
-role, pid = entities[label]
+def monthly(d, sid, cols):
+    return d[d["sid"] == sid].groupby("month")[cols].sum().reset_index()
 
-gross, costs, profit = numbers(role, pid, song_id, as_of)
-m1, m2, m3 = st.columns(3)
-m1.metric("Gross revenue", f"${gross:,.2f}")
-m2.metric("Costs / subtracted", f"${costs:,.2f}")
-m3.metric("Profit", f"${profit:,.2f}")
 
-if song_id is not None and role in ("artist", "writer"):
-    st.caption("Recoupment is shown for the whole album only.")
+def writer_monthly(d, sid, slice_amt):
+    m = monthly(d, sid, ["writer_pro_each", "writer_mech_each"])
+    cum_before = m["writer_mech_each"].cumsum().shift(fill_value=0)
+    m["mech_applied"] = np.minimum(m["writer_mech_each"], np.maximum(0, slice_amt - cum_before))
+    m["mech_cum"] = m["writer_mech_each"].cumsum()
+    return m
 
-st.info(deal_text(role, pid))
 
-if song_id is not None:
-    sc = song_scatter(song_id, as_of)
-    sc.update_layout(height=480)
-    st.plotly_chart(sc, width="stretch")
+def insight(text):
+    st.info(text)
+
+
+def tier(ret, is_top):
+    """Over +100% is a high earner; the top song on return is the highest earner."""
+    if ret <= 100:
+        return "not a high earner (return is not over +100%)"
+    if is_top:
+        return "a high earner and the highest earner of the songs"
+    return "a high earner"
+
+
+# --- Whole album views ---
+def album_overview(t, S):
+    gross = S["gross"].sum()
+    writer_adv = sum(t["writer_advance"].values())
+    costs = t["artist_advance"] + writer_adv + t["video_charged"]
+    profit = gross - costs
+    headline([
+        ("Total streams", f"{S['streams'].sum():,.0f}"),
+        ("Gross revenue", money(gross)),
+        ("Costs (advances + video)", money(costs)),
+        ("Profit", money(profit)),
+    ])
+    insight(
+        f"**Notes:** {len(S)} songs on 1 album. 2 songwriters + 1 producer per song. "
+        f"Songwriters are on a 50/50 co-pub deal with a {money(writer_adv / len(t['writer_advance']))} advance each. "
+        f"Producers have no advance. Artist has a traditional record deal with a {money(t['artist_advance'])} advance. "
+        f"Music video costs $50,000, 50% recoupable, so {money(t['video_charged'])} is charged to the album."
+    )
+    st.plotly_chart(waterfall(
+        ["Gross revenue", "Artist advance", "Writer advances", "Music video", "Profit"],
+        [gross, -t["artist_advance"], -writer_adv, -t["video_charged"], profit],
+        ["absolute", "relative", "relative", "relative", "total"],
+        "Album: revenue, costs, profit",
+    ), use_container_width=True)
+    S2 = S.sort_values("song_profit")
+    fig = px.bar(S2, x="song_profit", y="title", orientation="h",
+                 title="Profit by song (teal made money, red lost money)")
+    fig.update_traces(marker_color=[TEAL if v >= 0 else RED for v in S2["song_profit"]])
+    fig.update_layout(height=120 + 40 * len(S2), margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, use_container_width=True)
+    made = int((S["song_profit"] > 0).sum())
+    best = S.loc[S["song_profit"].idxmax()]
+    insight(f"{made} of {len(S)} songs made money. Biggest earner: {best['title']} ({money(best['song_profit'])}).")
+
+
+def album_artist(d, S):
+    headline([
+        ("Total streams", f"{S['streams'].sum():,.0f}"),
+        ("Artist royalties (net of points)", money(S["artist_net"].sum())),
+        ("Artist profit", money(S["artist_profit"].sum())),
+    ])
+    S2 = S.assign(
+        profit_pos=S["artist_profit"].clip(lower=0),
+        shortfall=(-S["artist_profit"]).clip(lower=0),
+    ).sort_values("artist_profit")
+    fig = go.Figure()
+    for col, name, color in [
+        ("artist_slice", "Advance slice", TAN),
+        ("video", "Music video", RUST),
+        ("producer_points", "Producer royalties", BROWN),
+        ("profit_pos", "Profit", DARK),
+        ("shortfall", "Shortfall", RED),
+    ]:
+        fig.add_bar(y=S2["title"], x=S2[col], name=name, orientation="h", marker_color=color)
+    fig.update_layout(barmode="stack", title="Artist: where each song's royalties went",
+                      height=140 + 40 * len(S2), margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, use_container_width=True)
+    top = S.loc[S["artist_profit"].idxmax()]
+    profitable = int((S["artist_profit"] > 0).sum())
+    insight(f"Top song for the artist: {top['title']} ({money(top['artist_profit'])} profit). "
+            f"{profitable} of {len(S)} songs were profitable for the artist.")
+    heatmap(d, S["sid"], "artist_net", "Artist royalties by song and month")
+
+
+def album_songwriter(wid, d, S):
+    mine = S[S["writers"].apply(lambda w: wid in w)].copy()
+    mine["writer_profit"] = [r.writer_income_each - r.writer_slices[wid] for r in mine.itertuples()]
+    headline([
+        ("Total streams (their songs)", f"{mine['streams'].sum():,.0f}"),
+        ("Income from their songs", money(mine["writer_income_each"].sum())),
+        ("Profit after advance", money(mine["writer_profit"].sum())),
+    ])
+    st.plotly_chart(hbar(mine, "writer_profit", "title", f"{NAMES[wid]}: profit per song",
+                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+    heatmap(d, mine["sid"], "writer_income_each", f"{NAMES[wid]}: income by song and month")
+    ranked = sorted(writer_totals(S), key=writer_totals(S).get, reverse=True)
+    if wid == ranked[0]:
+        verdict = "the highest earner of all the songwriters"
+    elif wid == ranked[-1]:
+        verdict = "the lowest earner of all the songwriters"
+    else:
+        verdict = "in the middle among the songwriters"
+    profitable = int((mine["writer_profit"] > 0).sum())
+    insight(f"{NAMES[wid]} is {verdict}. {profitable} of {len(mine)} songs were profitable for this writer.")
+
+
+def album_producer(pid, d, S):
+    mine = S[S["producer"] == pid]
+    totals = S.groupby("producer")["producer_points"].sum().sort_values(ascending=False)
+    headline([
+        ("Total streams (their songs)", f"{mine['streams'].sum():,.0f}"),
+        ("Total producer points", money(mine["producer_points"].sum())),
+    ])
+    st.plotly_chart(hbar(mine, "producer_points", "title", f"{NAMES[pid]}: profit per song"),
+                    use_container_width=True)
+    heatmap(d, mine["sid"], "producer_points", f"{NAMES[pid]}: points by song and month")
+    verdict = ("the highest earner of the producers" if totals.index[0] == pid else
+               "the lowest earner of the producers" if totals.index[-1] == pid else
+               "in the middle among the producers")
+    top = mine.loc[mine["producer_points"].idxmax()]
+    insight(f"{NAMES[pid]} is {verdict}. Most profitable song: {top['title']}. "
+            f"{int((mine['producer_points'] > 0).sum())} of {len(mine)} songs were profitable. "
+            f"Total across these songs: {money(mine['producer_points'].sum())}.")
+
+
+def album_label(d, S):
+    pool = d["label_pool"].sum()
+    royalties = d["artist_royalty"].sum()
+    points = d["producer_points"].sum()
+    kept = d["label_kept"].sum()
+    headline([
+        ("Total streams", f"{S['streams'].sum():,.0f}"),
+        ("Label receipts", money(pool)),
+        ("Label keeps", money(kept)),
+    ])
+    st.plotly_chart(waterfall(
+        ["Label receipts", "Artist royalties", "Producer points", "Label keeps"],
+        [pool, -royalties, -points, kept], ["absolute", "relative", "relative", "total"],
+        "Album: label receipts to what the label keeps"), use_container_width=True)
+    st.plotly_chart(hbar(S, "label_profit", "title", "Label profit per song",
+                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+    top3 = S.nlargest(3, "label_profit")
+    producers = ", ".join(sorted({NAMES[p] for p in top3["producer"]}))
+    writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
+    insight(f"Top 3 songs for the label: {', '.join(top3['title'])}. "
+            f"Producers on them: {producers}. Songwriters on them: {writers}.")
+
+
+def album_publisher(d, S):
+    pools = d["perf_pool"].sum() + d["mech_pool"].sum()
+    pro = d["writer_pro_total"].sum()
+    mech = d["writer_mech_total"].sum()
+    kept = d["publisher_kept"].sum()
+    headline([
+        ("Total streams", f"{S['streams'].sum():,.0f}"),
+        ("Publishing pools", money(pools)),
+        ("Publisher keeps", money(kept)),
+    ])
+    st.plotly_chart(waterfall(
+        ["Performance + mechanical pools", "Writers' direct PRO", "Writers' credited mechanical", "Publisher keeps"],
+        [pools, -pro, -mech, kept], ["absolute", "relative", "relative", "total"],
+        "Album: publishing pools to what the publisher keeps"), use_container_width=True)
+    st.plotly_chart(hbar(S, "publisher_profit", "title", "Publisher profit per song",
+                         colors=lambda v: TEAL if v >= 0 else RED), use_container_width=True)
+    top3 = S.nlargest(3, "publisher_profit")
+    writers = ", ".join(sorted({NAMES[w] for ws in top3["writers"] for w in ws}))
+    insight(f"Top 3 songs for the publisher: {', '.join(top3['title'])}. Writers on them: {writers}.")
+
+
+# --- Single song views ---
+def song_overview(r):
+    profit = r["song_profit"]
+    costs = r["song_costs"]
+    headline([
+        ("Total streams", f"{r['streams']:,.0f}"),
+        ("Gross revenue", money(r["gross"])),
+        ("Costs", money(costs)),
+        ("Profit", money(profit)),
+    ])
+    fig = px.pie(
+        names=["Music video", "Advances", "Profit"],
+        values=[r["video"], r["artist_slice"] + r["writer_spend"], max(profit, 0)],
+        hole=0.4, title=f"{r['title']}: where the revenue goes",
+        color_discrete_sequence=[RUST, TAN, DARK],
+    )
+    st.plotly_chart(fig, use_container_width=True)
+    if profit >= 0:
+        insight(f"{r['title']} turned a profit of {money(profit)}, which is {pct(r['song_return'])} over its costs.")
+    else:
+        insight(f"{r['title']} did not make a profit: it is {money(profit)} short of its costs.")
+
+
+def song_artist(r, d):
+    slice_ = r["artist_slice"]
+    cum = d[d["sid"] == r["sid"]][["date", "artist_net"]].copy()
+    cum["cum_net"] = cum["artist_net"].cumsum()
+    headline([
+        ("Total streams", f"{r['streams']:,.0f}"),
+        ("Artist royalties (net of points)", money(r["artist_net"])),
+        ("Advance slice", money(slice_)),
+    ])
+    fig = px.line(cum, x="date", y="cum_net", title=f"{r['title']}: artist royalties vs. advance slice")
+    fig.add_hline(y=slice_, line_dash="dash", line_color=DARK, annotation_text="Advance slice")
+    st.plotly_chart(fig, use_container_width=True)
+
+    net = r["artist_net"] - slice_
+    if net < 0:
+        fig2 = go.Figure(go.Bar(
+            x=["Artist royalty", "Producer points", "Advance slice", "Shortfall"],
+            y=[r["artist_royalty"], -r["producer_points"], -slice_, net],
+            marker_color=[TEAL, BROWN, TAN, RED],
+        ))
+        fig2.update_layout(title="Shortfall: royalties do not cover the advance slice", height=380)
+    else:
+        fig2 = waterfall(["Artist royalty", "Producer points", "Advance slice", "Profit"],
+                         [r["artist_royalty"], -r["producer_points"], -slice_, net],
+                         ["absolute", "relative", "relative", "total"],
+                         "Artist: royalty to profit")
+    st.plotly_chart(fig2, use_container_width=True)
+
+    hit = cum[cum["cum_net"] >= slice_]
+    if hit.empty:
+        when = "The song has not yet covered its advance slice."
+    else:
+        when = f"The song covered its advance slice on {hit['date'].iloc[0]:%b %d, %Y}."
+    ret = net / slice_ * 100
+    insight(f"{when} Return on the slice: {pct(ret)}, {tier(ret, False)}.")
+
+
+def song_songwriter(r, wid, d):
+    slice_ = r["writer_slices"][wid]
+    m = writer_monthly(d, r["sid"], slice_)
+    fig = go.Figure()
+    fig.add_bar(x=m["month"], y=m["writer_pro_each"], name="PRO income", marker_color=TEAL)
+    fig.add_bar(x=m["month"], y=m["writer_mech_each"], name="Mechanical credit (dark = applied to advance, tan = repaid)",
+                marker_color=[DARK if a > 0 else TAN for a in m["mech_applied"]])
+    fig.update_layout(barmode="group", title=f"{NAMES[wid]} on {r['title']}: monthly income", height=380)
+    st.plotly_chart(fig, use_container_width=True)
+
+    income = m["writer_pro_each"].sum() + m["writer_mech_each"].sum()
+    profit = income - slice_
+    if profit >= 0:
+        st.plotly_chart(waterfall(["Writer income", "Advance slice", "Profit"],
+                                  [income, -slice_, profit], ["absolute", "relative", "total"],
+                                  "Writer: income to profit"), use_container_width=True)
+    else:
+        fig2 = go.Figure(go.Bar(x=["Writer income", "Advance slice", "Shortfall"],
+                                y=[income, -slice_, profit], marker_color=[TEAL, TAN, RED]))
+        fig2.update_layout(title="Writer: shortfall below zero", height=380)
+        st.plotly_chart(fig2, use_container_width=True)
+
+    hit = m[m["mech_cum"] >= slice_]
+    when = (f"Mechanical credit repaid the advance slice in {hit['month'].iloc[0]:%B %Y}."
+            if not hit.empty else "Mechanical credit has not yet repaid the advance slice.")
+    insight(f"{when} Profit after the slice: {money(profit)}.")
+
+
+def song_producer(r, d, S):
+    m = monthly(d, r["sid"], ["producer_points"])
+    fig = px.bar(m, x="month", y="producer_points", title=f"{r['title']}: producer points by month")
+    fig.update_traces(marker_color=BROWN)
+    st.plotly_chart(fig, use_container_width=True)
+    avg = S["producer_points"].mean()
+    tier_word = "above" if r["producer_points"] >= avg else "below"
+    insight(f"Producer points earned on {r['title']}: {money(r['producer_points'])}. "
+            f"That is {tier_word} the album average of {money(avg)} per song, so this song is "
+            f"{'a high' if r['producer_points'] >= avg else 'not a high'} earner for the producer. "
+            "The artist has signed a Letter of Direction, so the producer is paid regardless.")
+
+
+def song_label(r, S):
+    fig = go.Figure(go.Bar(y=[r["title"]], x=[r["label_profit"]], orientation="h", marker_color=TEAL))
+    fig.add_vline(x=r["label_spend"], line_dash="dash", line_color=DARK, annotation_text="Label spend")
+    fig.update_layout(title=f"{r['title']}: label profit vs. spend", height=220,
+                      margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, use_container_width=True)
+    ret = r["label_return"]
+    is_top = ret >= S["label_return"].max()
+    insight(f"The label spent {money(r['label_spend'])} on this song and kept {money(r['label_kept'])}, "
+            f"a profit of {money(r['label_profit'])}. Return on spend: {pct(ret)}, {tier(ret, is_top)}.")
+
+
+def song_publisher(r):
+    fig = go.Figure()
+    for wid, amt in r["writer_slices"].items():
+        fig.add_bar(y=["Spend"], x=[amt], name=NAMES[wid], orientation="h", marker_color=WRITER_COLORS[wid])
+    fig.add_bar(y=["Profit"], x=[r["publisher_profit"]], name="Publisher profit",
+                orientation="h", marker_color=DARK)
+    fig.update_layout(barmode="stack", title=f"{r['title']}: publisher spend vs. profit", height=260,
+                      margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, use_container_width=True)
+    ret = r["publisher_return"]
+    insight(f"The publisher spent {money(r['writer_spend'])} on writer advances for this song and kept "
+            f"{money(r['publisher_kept'])}, a profit of {money(r['publisher_profit'])}. "
+            f"Return on spend: {pct(ret)}, {tier(ret, False)}.")
+
+
+# --- Page ---
+st.set_page_config(page_title="Spider royalties", layout="wide")
+st.title("Spider: who earned what")
+
+_, _, _, _streams = load_inputs()
+first_day = _streams["date"].min().date()
+last_day = _streams["date"].max().date()
+
+as_of = st.sidebar.date_input("Earnings as of", value=last_day, min_value=first_day, max_value=last_day)
+t, songs, d, S = model(str(as_of))
+
+song_choice = st.selectbox("Song", ["Whole album"] + list(S["title"]))
+person_choice = st.selectbox("Person or company", list(PEOPLE))
+role, pid = PEOPLE[person_choice]
+
+if song_choice == "Whole album":
+    if role == "overview":
+        album_overview(t, S)
+    elif role == "artist":
+        album_artist(d, S)
+    elif role == "songwriter":
+        album_songwriter(pid, d, S)
+    elif role == "producer":
+        album_producer(pid, d, S)
+    elif role == "label":
+        album_label(d, S)
+    elif role == "publisher":
+        album_publisher(d, S)
 else:
-    st.info("Pick a song to see the streams scatter.")
-
-wf = waterfall(role, pid, song_id, as_of)
-wf.update_layout(height=480)
-st.plotly_chart(wf, width="stretch")
-
-ps = per_song_bar(role, pid, as_of)
-ps.update_layout(height=480)
-st.plotly_chart(ps, width="stretch")
+    r = S[S["title"] == song_choice].iloc[0]
+    if role == "overview":
+        song_overview(r)
+    elif role == "artist":
+        song_artist(r, d)
+    elif role == "songwriter":
+        if pid in r["writers"]:
+            song_songwriter(r, pid, d)
+        else:
+            st.info(f"{NAMES[pid]} did not write {r['title']}.")
+    elif role == "producer":
+        if pid == r["producer"]:
+            song_producer(r, d, S)
+        else:
+            st.info(f"{NAMES[pid]} did not produce {r['title']}.")
+    elif role == "label":
+        song_label(r, S)
+    elif role == "publisher":
+        song_publisher(r)
